@@ -109,11 +109,9 @@ class _BlockMixin:
         if self.in_diff > 0:
             x = F.pad(x, (0, self.in_diff))
         x = x.reshape(*lead, self.num_blocks, self.block_size_in)
-        xs = x.index_select(-2, self.in_idx)                            # (..., K, b_in)
-        yb = torch.einsum("...kb,kbc->...kc", xs, self.block_A)          # (..., K, b_out)
-        out = yb.new_zeros(*lead, self.num_blocks, self.block_size_out)
-        out = out.index_add(-2, self.out_idx, yb)                        # sum blocks into their output chunks
+        out = _BlockPatternFn.apply(x, self.block_A, self.in_idx, self.out_idx)
         return out.flatten(start_dim=-2)[..., : self.out_features]
+
 
     def delta_weight(self) -> torch.Tensor:
         """The dense (out_features, in_features) update this adapter adds to the frozen weight."""
@@ -123,6 +121,45 @@ class _BlockMixin:
         cells.index_add_(0, (self.in_idx * G + self.out_idx).to(A.device), A)
         D = cells.view(G, G, d1, d2).permute(0, 2, 1, 3).reshape(G * d1, G * d2)
         return D[: self.in_features, : self.out_features].T
+
+
+class _BlockPatternFn(torch.autograd.Function):
+    """out[..., out_idx[k], :] += x[..., in_idx[k], :] @ A[k], for every block k.
+
+    Plain autograd would keep the gathered input x[..., in_idx, :] for the backward pass: one extra input-sized
+    tensor per module, two for banded (K = 2G), which ran out of memory on the 11 GB 2080 Ti (issue #2). Here only x
+    itself is kept, as on the diagonal path, and the gather is redone in the backward pass. Under fp16 autocast the
+    matmuls run in the autocast dtype, as torch.einsum would.
+    """
+
+    @staticmethod
+    @torch.amp.custom_fwd(device_type="cuda")
+    def forward(ctx, x, A, in_idx, out_idx):
+        dt = torch.get_autocast_dtype("cuda") if torch.is_autocast_enabled("cuda") and x.is_cuda else x.dtype
+        Ac = A.to(dt)
+        yb = torch.einsum("...kb,kbc->...kc", x.index_select(-2, in_idx).to(dt), Ac)        # (..., K, b_out)
+        G = x.shape[-2]
+        out = yb.new_zeros(*x.shape[:-2], G, A.shape[-1]).index_add_(-2, out_idx, yb)
+        ctx.save_for_backward(x, A, in_idx, out_idx)
+        ctx.dt = dt
+        return out
+
+    @staticmethod
+    @torch.amp.custom_bwd(device_type="cuda")
+    def backward(ctx, g):
+        x, A, in_idx, out_idx = ctx.saved_tensors
+        dt = ctx.dt
+        gk = g.to(dt).index_select(-2, out_idx)                                             # (..., K, b_out)
+        grad_x = grad_A = None
+        if ctx.needs_input_grad[0]:
+            gxs = torch.einsum("...kc,kbc->...kb", gk, A.to(dt))
+            grad_x = torch.zeros(x.shape, device=x.device, dtype=gxs.dtype).index_add_(-2, in_idx, gxs).to(x.dtype)
+        if ctx.needs_input_grad[1]:
+            xs = x.index_select(-2, in_idx).to(dt)
+            K = xs.shape[-2]
+            grad_A = torch.einsum("nkb,nkc->kbc", xs.reshape(-1, K, xs.shape[-1]),
+                                  gk.reshape(-1, K, gk.shape[-1])).to(A.dtype)
+        return grad_x, grad_A, None, None
 
 
 class BlockLinear(_BlockMixin, nn.Module):

@@ -100,6 +100,20 @@ python merge.py --run_dir results/my_banded --output_dir merged/my_banded
   `BLOCK_PATTERNS`. The tests loop over `BLOCK_PATTERNS`, so they cover it automatically; run
   `python -m pytest -q tests`. If its budget is not `in·out/N`, change the grid in `_init_blocks()` (as `banded` does).
 
+## Pre-flight (job 11333, 2080 Ti, 20 steps, A64 layout)
+
+| Pattern | Trainable | s/step | Peak GB | Coverage in / out |
+|---|---|---|---|---|
+| diagonal | 28,901,376 | 1.86 | 9.84 | 1 / 1 |
+| permuted | 28,901,376 | 2.06 | 9.77 | 1 / 1 |
+| random | 28,901,376 | 2.10 | 9.77 | 0.64 / 0.65 |
+| banded | 28,901,376 | 2.20 | 9.77 | 1 / 1 |
+| rows | 28,901,376 | 2.09 | 9.77 | 1 / 0.016 |
+| cols | 28,901,376 | 2.07 | 9.77 | 0.016 / 1 |
+
+The first attempt (job 11332) ran out of memory on `banded`: plain autograd kept the gathered input for backward.
+`_BlockPatternFn` now keeps only the input, as the diagonal path does.
+
 ## Results
 
 Filled in by [#9](https://github.com/Mrazakos/DiaBlo/issues/9). Each pattern is compared with A64 on the same questions
@@ -110,9 +124,9 @@ floor A64 − A64s1.
 |---|---|---|---|---|
 | A64 | diagonal | 84.45 | – | done |
 | A64s1 | diagonal, seed 1 | | | not started |
-| Xperm | permuted | | | not started |
-| Xrand | random | | | not started |
-| Xband | banded | | | not started |
+| Xperm | permuted | | | running (jobs 11334→11335) |
+| Xrand | random | | | running (jobs 11336→11337) |
+| Xband | banded | | | queued (jobs 11338→11339) |
 | Xrows | rows | | | not started |
 | Xcols | cols | | | not started |
 | Xsparse | sparse | | | not implemented |

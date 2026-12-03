@@ -60,6 +60,9 @@ The runs are defined in `scripts/slurm/runs.sh` (`PATTERN` and `PSEED` fields; `
 and time estimate). On deep21, from the repo root, on branch `ablation-patterns`:
 
 ```bash
+sbatch scripts/slurm/pattern_check.sbatch        # once, ~15 GPU-min: tests, tiny e2e, 20 real steps per pattern
+grep PATTERNCHECK logs/pattern-check-*.out       # s/step and memory per pattern (diagonal = A64's code path)
+
 bash scripts/slurm/submit_all.sh Xperm Xrand     # specific runs
 bash scripts/slurm/submit_all.sh pattern         # the whole group: Xperm Xrand Xband Xrows Xcols A64s1
 squeue --me

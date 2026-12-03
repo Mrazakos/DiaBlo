@@ -7,6 +7,8 @@ Upstream code: https://github.com/ziyangjoy/DiaBlo @ `83ffb6c`. This branch: `pa
 [Paper-scale reproduction](#paper-scale-reproduction-branch-paper-repro-1000-gpu-hours); start there. The sections before it
 document the earlier small-scale study, which ran when only 20 GPU-hours were available.
 
+**Block-pattern ablation** (patterns other than the diagonal, branch `ablation-patterns`): [ABLATION.md](ABLATION.md).
+
 ## Early small-scale study (Qwen2.5-1.5B, GSM8k)
 The paper's full experiments (Llama2/3 7–8B, MetaMathQA 395k × 2048 tokens, Commonsense-170k) did not fit the first budget.
 This study is a **method-level reproduction at 1.5B scale**: GSM8k-train → GSM8k-test on **Qwen2.5-1.5B**. It tests

@@ -135,6 +135,7 @@ python merge.py \
 |---|---|---|
 | `--model_name` | Base model (Llama2-7B, Llama2-13B, Llama3-8B, etc.) | Llama2-7B |
 | `--num_blocks` | Number of diagonal blocks | 64 |
+| `--pattern` | Block placement: diagonal, permuted, random, banded, rows, cols (see [ABLATION.md](ABLATION.md)) | diagonal |
 | `--target_modules` | Modules to adapt (q/k/v/u/d/o/g) | qkvud |
 | `--lr` | Learning rate | 5e-4 |
 | `--precision` | Training precision (fp32/fp16/bf16) | bf16 |

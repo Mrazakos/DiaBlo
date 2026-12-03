@@ -33,7 +33,7 @@ nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 
 RUN_DIR="$RESULTS/$RUN_ID"
 SIZE_FLAG=()
-[ "$METHOD" = diablo ] && SIZE_FLAG=(--num_blocks "$SIZE")
+[ "$METHOD" = diablo ] && SIZE_FLAG=(--num_blocks "$SIZE" --pattern "$PATTERN" --pattern_seed "$PSEED")
 [ "$METHOD" = lora ]   && SIZE_FLAG=(--lora_r "$SIZE")
 QUANT=(); [ "$LOAD4" = 1 ] && QUANT=(--load_in_4bit)
 GC_FLAG=(); [ "$GC" = 1 ] && GC_FLAG=(--gradient_checkpointing)
@@ -62,17 +62,20 @@ else
         python - <<EOF
 import json, sys
 have = json.load(open("$RUN_DIR/run_config.json"))
+have.setdefault("pattern", "diagonal"); have.setdefault("pattern_seed", 0)   # runs from before the pattern ablation
 want = dict(task="$TASK", method="$METHOD", lr=float("$LR"), seed=$SEED, max_epochs=$EPOCHS, warmup_steps=$WARMUP,
             target_modules="$MODULES", per_device_batch_size=$BS, gradient_accumulation_steps=$GA,
             precision="$PREC", max_length=$MAXLEN, scheduler="$SCHED")
 want["num_blocks" if "$METHOD" == "diablo" else "lora_r"] = int("$SIZE")
+if "$METHOD" == "diablo":
+    want.update(pattern="$PATTERN", pattern_seed=$PSEED)
 bad = {k: f"started with {have.get(k)!r}, now {v!r}" for k, v in want.items() if have.get(k) != v}
 if bad:
     sys.exit(f"ERROR: $RUN_ID was started with different settings: {bad}. "
              f"Use the same BS/GA, or delete $RUN_DIR to restart it.")
 EOF
     fi
-    echo "$RUN_ID: $MODEL $TASK $METHOD $SIZE lr=$LR epochs=$EPOCHS bs=$BS x ga=$GA gc=$GC $PREC len=$MAXLEN"
+    echo "$RUN_ID: $MODEL $TASK $METHOD $SIZE pattern=$PATTERN lr=$LR epochs=$EPOCHS bs=$BS x ga=$GA gc=$GC $PREC len=$MAXLEN"
     set +e
     python train.py --model_name "$MODEL" --task "$TASK" --data_dir "$DATA" \
         --output_dir "$RESULTS" --run_name "$RUN_ID" --resume \

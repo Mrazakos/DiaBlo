@@ -57,7 +57,7 @@ tokenizer, model, load_name = load_model_for_eval(args)
 gen = dict(num_beams=args.num_beams, do_sample=False, max_new_tokens=args.max_new_tokens)
 os.makedirs(args.output_dir, exist_ok=True)
 
-summary = {"model": load_name, "method": args.method, "adapter": args.adapter_path, "num_blocks": args.num_blocks,
+summary = {"model": load_name, "method": args.method, "adapter": args.adapter_path, "num_blocks": args.num_blocks, "pattern": args.pattern, "pattern_seed": args.pattern_seed,
            "prompt_style": args.prompt_style, "num_beams": args.num_beams, "datasets": {}}
 for name in args.datasets:
     items = json.load(open(os.path.join(args.data_dir, "dataset_commonsense", name, "test.json")))

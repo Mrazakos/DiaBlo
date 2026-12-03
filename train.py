@@ -23,7 +23,7 @@ if "List" not in _dff._FEATURE_TYPES:
 from torch.nn.utils.rnn import pad_sequence
 
 from diablo import (CustomTrainer, CustomTrainingArguments, resolve_model, parse_target_modules,
-                    setup_pad_token, apply_adapter, mark_trainable)
+                    setup_pad_token, apply_adapter, mark_trainable, BLOCK_PATTERNS, pattern_summary)
 from diablo.common import train_data_paths
 
 # ── Argument parsing ────────────────────────────────────────────────────────
@@ -40,6 +40,9 @@ parser.add_argument("--load_in_4bit", action="store_true", help="Load base in 4-
 # Method
 parser.add_argument("--method", type=str, default="diablo", choices=["diablo", "lora"])
 parser.add_argument("--num_blocks", type=int, default=64, help="DiaBlo: number of diagonal blocks")
+parser.add_argument("--pattern", type=str, default="diagonal", choices=list(BLOCK_PATTERNS),
+                    help="DiaBlo block placement (ablation, issue #1); diagonal = the paper's method")
+parser.add_argument("--pattern_seed", type=int, default=0, help="Seed for the random block patterns")
 parser.add_argument("--lora_r", type=int, default=16, help="LoRA rank")
 parser.add_argument("--lora_alpha", type=int, default=None, help="LoRA alpha (default 2*r)")
 parser.add_argument("--dropout", type=float, default=0.05, help="Adapter dropout rate")
@@ -132,8 +135,11 @@ model = apply_adapter(
     model, args.method, target_modules_list,
     num_blocks=args.num_blocks, lora_r=args.lora_r, lora_alpha=args.lora_alpha,
     dropout=args.dropout, layer_min=args.layer_min, layer_max=args.layer_max,
-    quantized=args.load_in_4bit,
+    quantized=args.load_in_4bit, pattern=args.pattern, pattern_seed=args.pattern_seed,
 )
+pattern_info = pattern_summary(model)
+if pattern_info:
+    print(f"Block pattern {args.pattern} (seed {args.pattern_seed}): {pattern_info}")
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
 if not args.load_in_4bit:
@@ -179,6 +185,8 @@ def collate_fn(batch):
 
 batch_size = args.per_device_batch_size * args.gradient_accumulation_steps
 size_tag = f"block{args.num_blocks}" if args.method == "diablo" else f"lora_r{args.lora_r}"
+if args.method == "diablo" and args.pattern != "diagonal":
+    size_tag += f"_{args.pattern}"
 name = args.run_name or (
     f"{args.model_name.replace('/', '_')}_{size_tag}"
     f"_lr{args.lr}_bs{batch_size}_ep{args.max_epochs}_{args.task}_seed{args.seed}"
@@ -225,7 +233,7 @@ training_args = CustomTrainingArguments(
 # Record the exact config next to the checkpoints (used by merge/eval scripts).
 with open(os.path.join(output_dir, "run_config.json"), "w") as f:
     json.dump({**vars(args), "hf_model_id": load_name, "trainable_params": trainable_params,
-               "total_params": total_params}, f, indent=2)
+               "total_params": total_params, **pattern_info}, f, indent=2)
 
 model.train()
 trainer = CustomTrainer(

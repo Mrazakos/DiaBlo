@@ -4,37 +4,28 @@ Used by train.py, merge.py and the evaluation scripts so the model is
 constructed identically everywhere.
 """
 
-import math
-
 import torch
 import torch.nn as nn
 
-from .block_linear import BlockLinear, replace_linear_with_blocklinear, replace_blocklinear_with_linear
+from .block_linear import (BlockLinear, _BlockMixin, replace_linear_with_blocklinear,
+                           replace_blocklinear_with_linear)
 
 
 # ── DiaBlo on top of an arbitrary (e.g. bitsandbytes 4-bit) base layer ────────
 
-class BlockAdapter(nn.Module):
+class BlockAdapter(_BlockMixin, nn.Module):
     """DiaBlo adapter that *wraps* an existing layer instead of copying its weight.
 
     Needed for quantized bases (bnb Linear4bit), whose weights can't be copied
-    into a plain nn.Linear. Output = base_layer(x) + blockdiag(dropout(x)).
+    into a plain nn.Linear. Output = base_layer(x) + blockpattern(dropout(x)).
     """
 
-    block_forward = BlockLinear.block_forward  # reuse the reference einsum
-
-    def __init__(self, base_layer: nn.Module, num_blocks: int, drop_out: float = 0.0):
+    def __init__(self, base_layer: nn.Module, num_blocks: int, drop_out: float = 0.0,
+                 pattern: str = "diagonal", pattern_seed: int = 0, key: str = ""):
         super().__init__()
         self.base_layer = base_layer
-        self.in_features = base_layer.in_features
-        self.out_features = base_layer.out_features
-        self.block_size_in = math.ceil(self.in_features / num_blocks)
-        self.block_size_out = math.ceil(self.out_features / num_blocks)
-        n1 = math.ceil(self.in_features / self.block_size_in)
-        n2 = math.ceil(self.out_features / self.block_size_out)
-        self.num_blocks = max(n1, n2)
-        self.block_A = nn.Parameter(torch.zeros(self.num_blocks, self.block_size_in, self.block_size_out))
-        self.in_diff = self.block_size_in * self.num_blocks - self.in_features
+        self._init_blocks(base_layer.in_features, base_layer.out_features, num_blocks, pattern, pattern_seed, key)
+        self.block_A = nn.Parameter(torch.zeros(self.n_blocks, self.block_size_in, self.block_size_out))
         self.dropout = nn.Dropout(drop_out)
 
     def forward(self, x):
@@ -43,25 +34,31 @@ class BlockAdapter(nn.Module):
         return result + delta.to(result.dtype)
 
 
-def wrap_with_block_adapter(module: nn.Module, num_blocks: int, drop_out: float, target_modules: list):
+def wrap_with_block_adapter(module: nn.Module, num_blocks: int, drop_out: float, target_modules: list,
+                            pattern: str = "diagonal", pattern_seed: int = 0, prefix: str = ""):
     for name, child in module.named_children():
+        key = f"{prefix}.{name}" if prefix else name
         if name in target_modules and hasattr(child, "in_features"):
-            adapter = BlockAdapter(child, num_blocks, drop_out)
-            # Move only the new parameter; don't call .to() on the quantized base.
-            adapter.block_A.data = adapter.block_A.data.to(child.weight.device)
+            adapter = BlockAdapter(child, num_blocks, drop_out, pattern, pattern_seed, key)
+            # Move only the new parameter and positions; don't call .to() on the quantized base.
+            dev = child.weight.device
+            adapter.block_A.data = adapter.block_A.data.to(dev)
+            adapter.in_idx, adapter.out_idx = adapter.in_idx.to(dev), adapter.out_idx.to(dev)
             setattr(module, name, adapter)
         else:
-            wrap_with_block_adapter(child, num_blocks, drop_out, target_modules)
+            wrap_with_block_adapter(child, num_blocks, drop_out, target_modules, pattern, pattern_seed, key)
 
 
 # ── Unified entry points ──────────────────────────────────────────────────────
 
 def apply_adapter(model, method: str, target_modules: list, num_blocks: int = 64,
                   lora_r: int = 16, lora_alpha: int = None, dropout: float = 0.05,
-                  layer_min: int = 0, layer_max: int = None, quantized: bool = False):
+                  layer_min: int = 0, layer_max: int = None, quantized: bool = False,
+                  pattern: str = "diagonal", pattern_seed: int = 0):
     """Attach adapters to `model`; returns the (possibly wrapped) model.
 
     method: "diablo" | "lora" | "none"
+    pattern, pattern_seed: DiaBlo block placement (block_linear.BLOCK_PATTERNS); "diagonal" is the paper's method.
     """
     if method == "none":
         return model
@@ -71,13 +68,17 @@ def apply_adapter(model, method: str, target_modules: list, num_blocks: int = 64
 
     if method == "diablo":
         if quantized:
-            for layer in selected:
-                wrap_with_block_adapter(layer, num_blocks, dropout, target_modules)
+            for i, layer in enumerate(selected):
+                wrap_with_block_adapter(layer, num_blocks, dropout, target_modules, pattern, pattern_seed,
+                                        prefix=str(layer_min + i))
         else:
-            replace_linear_with_blocklinear(selected, num_blocks=num_blocks, drop_out=dropout,
-                                            target_modules=target_modules)
+            replace_linear_with_blocklinear(list(selected), num_blocks=num_blocks, drop_out=dropout,
+                                            target_modules=target_modules, pattern=pattern,
+                                            pattern_seed=pattern_seed, layer_offset=layer_min)
         return model
 
+    if pattern != "diagonal":
+        raise ValueError(f"--pattern {pattern} only applies to --method diablo")
     if method == "lora":
         from peft import LoraConfig, get_peft_model
         cfg = LoraConfig(

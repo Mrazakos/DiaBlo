@@ -14,6 +14,7 @@ import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from .adapters import apply_adapter, load_adapter
+from .block_linear import BLOCK_PATTERNS, pattern_summary
 from .common import parse_target_modules, resolve_model, setup_pad_token
 
 DTYPES = {"bf16": torch.bfloat16, "fp16": torch.float16, "fp32": torch.float32}
@@ -25,6 +26,9 @@ def add_model_args(parser):
     parser.add_argument("--method", type=str, default="diablo", choices=["diablo", "lora", "none"])
     parser.add_argument("--adapter_path", type=str, default=None, help="Path to adapter.chkpt")
     parser.add_argument("--num_blocks", type=int, default=64)
+    parser.add_argument("--pattern", type=str, default="diagonal", choices=list(BLOCK_PATTERNS),
+                        help="DiaBlo block placement the adapter was trained with")
+    parser.add_argument("--pattern_seed", type=int, default=0)
     parser.add_argument("--lora_r", type=int, default=16)
     parser.add_argument("--lora_alpha", type=int, default=None)
     parser.add_argument("--target_modules", type=str, default="qkvud")
@@ -54,11 +58,31 @@ def load_model_for_eval(args):
             raise SystemExit("--adapter_path is required unless --method none")
         model = apply_adapter(model, args.method, parse_target_modules(args.target_modules),
                               num_blocks=args.num_blocks, lora_r=args.lora_r, lora_alpha=args.lora_alpha,
-                              dropout=0.0)
+                              dropout=0.0, pattern=args.pattern, pattern_seed=args.pattern_seed)
+        check_pattern(model, args.adapter_path)
         load_adapter(model, args.adapter_path)
     model.to(dtype).to(device)
     model.eval()
     return tokenizer, model, name
+
+
+def check_pattern(model, adapter_path):
+    """Refuse to evaluate if the rebuilt block positions differ from the ones the run was trained with.
+
+    Positions are not stored in adapter.chkpt, so a wrong --pattern / --pattern_seed would load the trained values
+    into the wrong places without any key error. run_config.json (next to the adapter, or one folder up for a
+    checkpoint-N folder) records the checksum; runs from before the ablation have none and are skipped.
+    """
+    d = os.path.dirname(os.path.abspath(adapter_path))
+    for cfg_path in (os.path.join(d, "run_config.json"), os.path.join(os.path.dirname(d), "run_config.json")):
+        if os.path.exists(cfg_path):
+            with open(cfg_path) as f:
+                want = json.load(f).get("pattern_checksum")
+            have = pattern_summary(model).get("pattern_checksum")
+            if want is not None and want != have:
+                raise SystemExit(f"Block pattern mismatch: {cfg_path} has checksum {want}, the model built with these "
+                                 f"--pattern/--pattern_seed has {have}.")
+            return
 
 
 def load_jsonl(path):

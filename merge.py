@@ -16,6 +16,7 @@ import torch
 from transformers import AutoTokenizer, AutoModelForCausalLM
 
 from diablo import resolve_model, parse_target_modules, setup_pad_token, apply_adapter, load_adapter, merge_adapter
+from diablo.eval_utils import check_pattern
 
 parser = argparse.ArgumentParser(description="Merge adapter into base model")
 parser.add_argument("--run_dir", type=str, default=None, help="Training output dir (reads run_config.json)")
@@ -24,6 +25,8 @@ parser.add_argument("--method", type=str, default="diablo", choices=["diablo", "
 parser.add_argument("--adapter_path", type=str, default=None, help="Path to adapter.chkpt file")
 parser.add_argument("--output_dir", type=str, required=True, help="Directory to save merged model")
 parser.add_argument("--num_blocks", type=int, default=64)
+parser.add_argument("--pattern", type=str, default="diagonal")
+parser.add_argument("--pattern_seed", type=int, default=0)
 parser.add_argument("--lora_r", type=int, default=16)
 parser.add_argument("--lora_alpha", type=int, default=None)
 parser.add_argument("--target_modules", type=str, default="qkvud")
@@ -35,7 +38,7 @@ args = parser.parse_args()
 if args.run_dir:
     with open(os.path.join(args.run_dir, "run_config.json")) as f:
         cfg = json.load(f)
-    for k in ["model_name", "method", "num_blocks", "lora_r", "lora_alpha", "target_modules", "layer_min", "layer_max"]:
+    for k in ["model_name", "method", "num_blocks", "pattern", "pattern_seed", "lora_r", "lora_alpha", "target_modules", "layer_min", "layer_max"]:
         if k in cfg:
             setattr(args, k, cfg[k])
     args.adapter_path = args.adapter_path or os.path.join(args.run_dir, "adapter.chkpt")
@@ -59,7 +62,9 @@ setup_pad_token(tokenizer, model)
 model = apply_adapter(model, args.method, parse_target_modules(args.target_modules),
                       num_blocks=args.num_blocks, lora_r=args.lora_r, lora_alpha=args.lora_alpha,
                       dropout=0.0, layer_min=getattr(args, "layer_min", 0) or 0,
-                      layer_max=getattr(args, "layer_max", None))
+                      layer_max=getattr(args, "layer_max", None), pattern=args.pattern,
+                      pattern_seed=args.pattern_seed)
+check_pattern(model, args.adapter_path)
 load_adapter(model, args.adapter_path)
 model = merge_adapter(model, args.method)
 

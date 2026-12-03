@@ -5,6 +5,8 @@
 # Fields: MODEL TASK METHOD SIZE LR SEED EPOCHS WARMUP MODULES EFF (effective batch) MAXLEN PREC SCHED
 #         GPU MEM EVAL (gsm8k_lori | commonsense | math) LOAD4 SAVE_STEPS SEGMENTS (24 h jobs to chain)
 #         PAPER (the number to compare against, for the results table)
+#         PATTERN PSEED (DiaBlo block placement and its seed; diagonal = the paper's method)
+#         BENCH_AS (reuse another run's bench result: same batch layout, so the runs are paired)
 # Per-device batch size / accumulation / gradient checkpointing are NOT fixed here: bench.sbatch measures what
 # fits on the GPU and writes them to $WORK/bench/<ID>.json. Before that, BS=2 and GA=EFF/2. BS/GA/GC from
 # the environment win over both.
@@ -21,6 +23,7 @@
 #   mvr     minimum viable reproduction: only runs with a published number to match, ~1 week of wall clock:
 #           G1 (Table 5, Llama3-8B GSM8K 67.68) + A64/A512/A1024 (Table 10, Llama3.2-3B: 84.44 / 82.54 / 81.60)
 #   optional  AL32 (LoRA r=32 on Llama3.2-3B, no paper number), A16, C5 (LoRA, Llama2-7B), M1r (MetaMath, released recipe)
+#   pattern X* + A64s1  block-pattern ablation (GitHub issue #1): A64's recipe with other block placements
 
 DEFAULT_ORDER=(R0 R1 R2 R3 R8 R4 R9 R10 R7 R11 R12 R5a R5b)
 PAPER_ORDER=(P1 P2 S0 S1 S2)
@@ -31,6 +34,7 @@ ABLATE_ORDER=(A64 A512 A1024 A256 A16)
 MM_ORDER=(M1 M2)
 OPTIONAL_ORDER=(AL32 AL32a AL32b A16 C5 M1r)
 MVR_ORDER=(G1 A64 A512 A1024)
+PATTERN_ORDER=(Xperm Xrand Xband Xrows Xcols A64s1)
 ALL_PAPER=("${GSM8K_ORDER[@]}" "${CS_ORDER[@]}" "${ABLATE_ORDER[@]}" "${MM_ORDER[@]}" "${OPTIONAL_ORDER[@]}")
 
 load_run() {
@@ -38,7 +42,7 @@ load_run() {
     # First-wave defaults
     MODEL=Qwen2.5-1.5B; TASK=GSM8k; METHOD=; SIZE=; LR=; SEED=42; EPOCHS=3; WARMUP=100; MODULES=qkvud; EFF=16
     MAXLEN=512; PREC=fp16; SCHED=linear; GPU=rtx2080ti; MEM=6G; EVAL=gsm8k_lori; LOAD4=0; SAVE_STEPS=100
-    SEGMENTS=1; PAPER=; PAPER_NUM=; GC_DEF=0
+    SEGMENTS=1; PAPER=; PAPER_NUM=; GC_DEF=0; PATTERN=diagonal; PSEED=0; BENCH_AS=
     case "$id" in
         R0)  METHOD=none ;;                                   # base model, eval only
         R1)  METHOD=diablo; SIZE=64;  LR=5e-4 ;;
@@ -116,6 +120,22 @@ load_run() {
                 AL32b) METHOD=lora; SIZE=32; LR=2e-4; PAPER="no paper number (LoRA r=32 baseline, lr 2e-4)" ;;
             esac ;;
 
+        # ── Block-pattern ablation (issue #1): exactly A64's recipe and batch layout, only the block placement
+        #    changes; every pattern has A64's 28,901,376 trainable parameters. A64s1 = A64 with another seed,
+        #    the noise floor for comparing patterns (issue #8).
+        Xperm|Xrand|Xband|Xrows|Xcols|A64s1)
+            MODEL=Llama3.2-3B; TASK=commonsense_new; METHOD=diablo; SIZE=64; LR=1e-4; EPOCHS=3; WARMUP=100
+            MODULES=qkvud; EFF=16; MAXLEN=256; PREC=fp16; GPU=rtx2080ti; MEM=16G; SAVE_STEPS=200
+            EVAL=commonsense; SEGMENTS=3; BENCH_AS=A64; PAPER="no paper number (pattern ablation, compare with A64)"
+            case "$id" in
+                Xperm) PATTERN=permuted ;;
+                Xrand) PATTERN=random ;;
+                Xband) PATTERN=banded ;;
+                Xrows) PATTERN=rows ;;
+                Xcols) PATTERN=cols ;;
+                A64s1) SEED=1; PAPER="no paper number (A64 with seed 1: seed noise floor)" ;;
+            esac ;;
+
         # ── Paper Table 2 with Table 14 hyper-parameters: Llama2-7B on MetaMathQA (395k), lr 2e-4, 3 epochs, batch 16,
         #    warmup 100, max len 2048, q k v up down, linear. bf16 as in scripts/train_metamath.sh.
         #    M1r is the fallback if the bench shows Table 14 is too expensive: the authors' released
@@ -134,7 +154,7 @@ load_run() {
     esac
 
     # Batch layout: environment > bench result > default (BS=2 for the old first-wave runs' GA_DEF behaviour).
-    local work="${DIABLO_WORK:-$HOME/diablo}" bench="${DIABLO_WORK:-$HOME/diablo}/bench/$id.json"
+    local work="${DIABLO_WORK:-$HOME/diablo}" bench="${DIABLO_WORK:-$HOME/diablo}/bench/${BENCH_AS:-$id}.json"
     local b_bs="" b_gc=""
     if [ -f "$bench" ]; then
         b_bs="$(python3 -c "import json;print(json.load(open('$bench'))['bs'])" 2>/dev/null || true)"

@@ -65,33 +65,43 @@ common = ["--model_name", model_dir, "--data_dir", data_dir, "--output_dir", out
           "--precision", a.precision, "--per_device_batch_size", "2", "--gradient_accumulation_steps", "2",
           "--save_steps", "3", "--warmup_steps", "1", "--lr", "1e-2"]
 
-for method, extra in [("diablo", ["--num_blocks", "4"]), ("lora", ["--lora_r", "2"])]:
-    name = f"e2e_{method}"
+for label, method, extra in [("diablo", "diablo", ["--num_blocks", "4"]), ("lora", "lora", ["--lora_r", "2"]),
+                             ("random", "diablo", ["--num_blocks", "4", "--pattern", "random"])]:
+    name = f"e2e_{label}"
     run_dir = os.path.join(out_dir, name)
     run("train.py", *common, "--method", method, *extra, "--run_name", name, "--max_steps", "3")
     log = run("train.py", *common, "--method", method, *extra, "--run_name", name, "--max_steps", "6", "--resume")
     assert "Resumed adapter weights" in log, "resume did not load adapter"
     state = json.load(open(os.path.join(run_dir, "log_history.json")))
     cfg_run = json.load(open(os.path.join(run_dir, "run_config.json")))
-    print(f"[{method}] trainable params: {cfg_run['trainable_params']:,}; steps logged: {len(state)}")
+    print(f"[{label}] trainable params: {cfg_run['trainable_params']:,}; steps logged: {len(state)}")
 
-    run("merge.py", "--run_dir", run_dir, "--output_dir", os.path.join(W, f"merged_{method}"), "--precision", "fp32")
+    run("merge.py", "--run_dir", run_dir, "--output_dir", os.path.join(W, f"merged_{label}"), "--precision", "fp32")
 
     ev = ["evaluate_gsm8k.py", "--data_dir", data_dir, "--precision", "fp32", "--batch_size", "3",
           "--max_new_tokens", "12"]
-    f_ad, f_mg = (os.path.join(W, f"eval_{method}_{k}.jsonl") for k in ("adapter", "merged"))
+    f_ad, f_mg = (os.path.join(W, f"eval_{label}_{k}.jsonl") for k in ("adapter", "merged"))
     for f in (f_ad, f_mg):
         if os.path.exists(f):
             os.remove(f)
     run(*ev, "--model_name", model_dir, "--method", method, *extra, "--adapter_path",
         os.path.join(run_dir, "adapter.chkpt"), "--output_file", f_ad)
-    run(*ev, "--model_path", os.path.join(W, f"merged_{method}"), "--method", "none", "--output_file", f_mg)
+    run(*ev, "--model_path", os.path.join(W, f"merged_{label}"), "--method", "none", "--output_file", f_mg)
     o_ad = [json.loads(l)["output"] for l in open(f_ad)]
     o_mg = [json.loads(l)["output"] for l in open(f_mg)]
     assert len(o_ad) == 6, len(o_ad)
     same = sum(x == y for x, y in zip(o_ad, o_mg))
-    print(f"[{method}] adapter vs merged generations identical: {same}/6")
+    print(f"[{label}] adapter vs merged generations identical: {same}/6")
     assert same == 6, "merged model diverges from adapter model"
+    if label == "random":
+        # positions are not in the checkpoint: a wrong --pattern must be caught by the run_config checksum
+        assert "pattern_checksum" in cfg_run and cfg_run["pattern_coverage_in"] <= 1.0, cfg_run
+        bad = subprocess.run([sys.executable, *ev, "--model_name", model_dir, "--method", "diablo", "--num_blocks", "4",
+                              "--adapter_path", os.path.join(run_dir, "adapter.chkpt"),
+                              "--output_file", os.path.join(W, "eval_random_bad.jsonl")],
+                             cwd=REPO, capture_output=True, text=True)
+        assert bad.returncode != 0 and "pattern mismatch" in bad.stdout + bad.stderr, bad.stderr[-2000:]
+        print("[random] wrong --pattern rejected by the checksum")
 
 # 3. Slurm segments: a past deadline stops after one step on a saved checkpoint (exit 3), a half-written checkpoint
 #    is removed, and --resume finishes the run.

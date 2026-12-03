@@ -23,6 +23,7 @@ from transformers import AutoTokenizer, AutoModelForCausalLM
 from datasets import load_from_disk
 
 from diablo import resolve_model, parse_target_modules, setup_pad_token, apply_adapter, load_adapter
+from diablo.eval_utils import check_pattern
 from gsm8k_utils import build_prompt, is_correct, load_jsonl, summarize
 
 parser = argparse.ArgumentParser(description="Evaluate on GSM8k (HF generate)")
@@ -32,6 +33,8 @@ parser.add_argument("--method", type=str, default="diablo", choices=["diablo", "
 parser.add_argument("--adapter_path", type=str, default=None, help="Path to adapter.chkpt")
 parser.add_argument("--data_dir", type=str, default="./datasets", help="Dataset directory")
 parser.add_argument("--num_blocks", type=int, default=64)
+parser.add_argument("--pattern", type=str, default="diagonal", help="DiaBlo block placement")
+parser.add_argument("--pattern_seed", type=int, default=0)
 parser.add_argument("--lora_r", type=int, default=16)
 parser.add_argument("--lora_alpha", type=int, default=None)
 parser.add_argument("--target_modules", type=str, default="qkvud")
@@ -70,7 +73,9 @@ setup_pad_token(tokenizer, model)
 if args.method != "none":
     model = apply_adapter(model, args.method, parse_target_modules(args.target_modules),
                           num_blocks=args.num_blocks, lora_r=args.lora_r, lora_alpha=args.lora_alpha,
-                          dropout=0.0, quantized=args.load_in_4bit)
+                          dropout=0.0, quantized=args.load_in_4bit, pattern=args.pattern,
+                          pattern_seed=args.pattern_seed)
+    check_pattern(model, args.adapter_path)
     load_adapter(model, args.adapter_path)
 
 if not args.load_in_4bit:

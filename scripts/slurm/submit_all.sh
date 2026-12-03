@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Submit runs in priority order. Run on deep21 from the repo root:
-#   bash scripts/slurm/submit_all.sh mvr              # a group (see runs.sh): mvr first paper llama gsm8k cs ablate mm optional
+#   bash scripts/slurm/submit_all.sh mvr              # a group (see runs.sh): mvr first paper llama gsm8k cs ablate mm optional pattern
 #   bash scripts/slurm/submit_all.sh C1 C3            # or single runs
 # Safe to run again at any time: finished runs and runs already in the queue are skipped, unfinished ones resume.
 #
@@ -33,12 +33,13 @@ for a in "$@"; do
         mm)       expand+=("${MM_ORDER[@]}") ;;
         optional) expand+=("${OPTIONAL_ORDER[@]}") ;;
         mvr)      expand+=("${MVR_ORDER[@]}") ;;
+        pattern)  expand+=("${PATTERN_ORDER[@]}") ;;
         *)        expand+=("$a") ;;
     esac
 done
 IDS=("${expand[@]}")
 if [ ${#IDS[@]} -eq 0 ]; then
-    echo "usage: bash scripts/slurm/submit_all.sh <group|ID>...   (groups: mvr first paper llama gsm8k cs ablate mm optional)" >&2
+    echo "usage: bash scripts/slurm/submit_all.sh <group|ID>...   (groups: mvr first paper llama gsm8k cs ablate mm optional pattern)" >&2
     exit 2
 fi
 
@@ -62,7 +63,7 @@ for id in "${IDS[@]}"; do
 
     # Segments and time per segment: bench projection (+30 % margin) > runs.sh default.
     segs="$SEGMENTS"; time="24:00:00"
-    bench="$work/bench/$id.json"
+    bench="$work/bench/${BENCH_AS:-$id}.json"
     if [ -f "$bench" ]; then
         read -r segs time < <(python3 - "$bench" <<'EOF'
 import json, math, sys

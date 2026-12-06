@@ -7,6 +7,9 @@
 # Needs approved access to the gated meta-llama repos and a saved token:
 #   source scripts/slurm/env.sh && huggingface-cli login      (stores it under $HF_HOME, which jobs read)
 #
+# Only some models (e.g. the block-pattern ablation needs just Llama3.2-3B, so only that repo needs access):
+#   PREP_MODELS=Llama3.2-3B sbatch scripts/slurm/prep_paper.sbatch
+#
 #SBATCH --job-name=prep-paper
 #SBATCH --account=dl_2026_fall
 #SBATCH --cpus-per-task=4
@@ -20,7 +23,15 @@ set -eo pipefail
 NPROC="${SLURM_CPUS_PER_TASK:-4}"
 LLMA="https://raw.githubusercontent.com/AGI-Edgerunners/LLM-Adapters/main"
 MM="https://raw.githubusercontent.com/meta-math/MetaMath/main"
-MODELS=(Llama2-7B:meta-llama/Llama-2-7b-hf Llama3-8B:meta-llama/Meta-Llama-3-8B Llama3.2-3B:meta-llama/Llama-3.2-3B)
+ALL_MODELS=(Llama2-7B:meta-llama/Llama-2-7b-hf Llama3-8B:meta-llama/Meta-Llama-3-8B Llama3.2-3B:meta-llama/Llama-3.2-3B)
+PREP_MODELS="${PREP_MODELS:-Llama2-7B Llama3-8B Llama3.2-3B}"   # space-separated short names
+MODELS=()
+for spec in "${ALL_MODELS[@]}"; do
+    [[ " $PREP_MODELS " == *" ${spec%%:*} "* ]] && MODELS+=("$spec")
+done
+[ "${#MODELS[@]}" -gt 0 ] || { echo "ERROR: PREP_MODELS='$PREP_MODELS' matches none of ${ALL_MODELS[*]%%:*}" >&2; exit 1; }
+echo "models: ${MODELS[*]%%:*}"
+has() { [[ " $PREP_MODELS " == *" $1 "* ]]; }
 
 # 1. Internet + gated access
 python -c "import urllib.request; urllib.request.urlopen('https://huggingface.co', timeout=20)" || {
@@ -79,18 +90,18 @@ print("GSM8K test:", len(json.load(open(f"{d}/dataset_math/gsm8k/test.json"))),
 EOF
 
 # 4. Tokenized training data (tokenizer-specific, one folder per model)
-for M in Llama2-7B Llama3-8B Llama3.2-3B; do
+for M in "${MODELS[@]%%:*}"; do
     D="$WORK/datasets/$M"
     if [ ! -d "$D/commonsense_170k_new/train_val120_256_OnlyOutput_$M" ]; then
         python data_processing/process_commonsense.py --data_path "$SHARED_DATA/commonsense_170k.json" \
             --output_dir "$D" --model_name "$M" --max_length 256 --num_proc "$NPROC"
     fi
 done
-if [ ! -d "$WORK/datasets/Llama2-7B/metamath/train_all_2048_OnlyOutput" ]; then
+if has Llama2-7B && [ ! -d "$WORK/datasets/Llama2-7B/metamath/train_all_2048_OnlyOutput" ]; then
     python data_processing/process_metamath.py --output_dir "$WORK/datasets/Llama2-7B" --model_name Llama2-7B \
         --max_length 2048 --num_proc "$NPROC"
 fi
-if [ ! -d "$WORK/datasets/Llama3-8B/GSM8k_processed/train" ]; then
+if has Llama3-8B && [ ! -d "$WORK/datasets/Llama3-8B/GSM8k_processed/train" ]; then
     python data_processing/process_gsm8k.py --model_name meta-llama/Meta-Llama-3-8B \
         --output_dir "$WORK/datasets/Llama3-8B" --max_length 512
 fi

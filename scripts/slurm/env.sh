@@ -45,3 +45,4 @@ if [ ! -f train.py ]; then
     echo "ERROR: run this from the DiaBlo repo root (train.py not found in $PWD)" >&2
     return 1 2>/dev/null || exit 1
 fi
+export USE_HUB_KERNELS=0   # transformers 5.x: no Hub kernels, jobs run offline

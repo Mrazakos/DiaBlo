@@ -123,7 +123,7 @@ floor A64 − A64s1.
 | Run | Pattern | Avg | Δ vs A64 (95% CI) | McNemar z (A64-only right / X-only right) | Status |
 |---|---|---|---|---|---|
 | A64 | diagonal | 84.45 | – | – | done |
-| A64s1 | diagonal, seed 1 | | | | not started |
+| A64s1 | diagonal, seed 1 | 83.59 | −0.86 (−1.33 to −0.37) | 2.76 (764 / 660) | done |
 | Xperm | permuted | 83.86 | −0.59 (−1.07 to −0.10) | 1.21 (684 / 640) | done |
 | Xrand | random | 83.93 | −0.52 (−0.99 to −0.05) | 1.90 (711 / 641) | done |
 | Xband | banded | 84.23 | −0.21 (−0.59 to +0.20) | 0.63 (467 / 448) | done |
@@ -131,11 +131,14 @@ floor A64 − A64s1.
 | Xcols | cols | | | | not started |
 | Xsparse | sparse | | | | not implemented |
 
+A64s1 ran with torch 2.14.1, transformers 5.27.0, datasets 5.2.0 and peft 0.22.0, with `USE_HUB_KERNELS=0` (see `scripts/slurm/env.sh`). A64's package versions are not recorded in the repo, so A64 − A64s1 mixes the seed effect with any library-version effect.
+
 Per task (same column order as REPORT.md 3.2):
 
 | Run | BoolQ | PIQA | SIQA | HellaS. | WinoG. | ARC-e | ARC-c | OBQA | **Avg** |
 |---|---|---|---|---|---|---|---|---|---|
 | A64 | 74.50 | 87.54 | 80.76 | 92.77 | 86.03 | 89.56 | 79.44 | 85.00 | **84.45** |
+| A64s1 | 72.94 | 86.89 | 81.01 | 92.75 | 85.16 | 89.60 | 77.39 | 83.00 | **83.59** |
 | Xperm | 73.73 | 86.51 | 80.04 | 93.10 | 84.93 | 89.73 | 79.27 | 83.60 | **83.86** |
 | Xrand | 73.24 | 87.87 | 80.19 | 92.79 | 85.56 | 89.73 | 77.65 | 84.40 | **83.93** |
 | Xband | 73.55 | 87.49 | 80.91 | 92.95 | 86.11 | 89.35 | 79.52 | 84.00 | **84.23** |
@@ -145,6 +148,7 @@ Cost (2080 Ti, `train_stats.json` and Slurm elapsed time, training + eval):
 | Run | Node | s/step | Peak GB | GPU-h |
 |---|---|---|---|---|
 | A64 | deep1 | 1.733 | 9.88 | 16.53 |
+| A64s1 | deep23 | 1.566 | 9.88 | 14.90 |
 | Xperm | deep23 | 1.791 | 9.84 | 17.04 |
 | Xrand | deep29 | 1.466 | 9.84 | 14.11 |
 | Xband | deep29 | 1.614 | 9.84 | 15.63 |

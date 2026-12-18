@@ -127,7 +127,7 @@ floor A64 − A64s1.
 | Xperm | permuted | 83.86 | −0.59 (−1.07 to −0.10) | 1.21 (684 / 640) | done |
 | Xrand | random | 83.93 | −0.52 (−0.99 to −0.05) | 1.90 (711 / 641) | done |
 | Xband | banded | 84.23 | −0.21 (−0.59 to +0.20) | 0.63 (467 / 448) | done |
-| Xrows | rows | | | | not started |
+| Xrows | rows | 82.41 | −2.04 (−2.64 to −1.45) | 6.90 (1122 / 818) | done |
 | Xcols | cols | | | | not started |
 | Xsparse | sparse | | | | not implemented |
 
@@ -142,6 +142,7 @@ Per task (same column order as REPORT.md 3.2):
 | Xperm | 73.73 | 86.51 | 80.04 | 93.10 | 84.93 | 89.73 | 79.27 | 83.60 | **83.86** |
 | Xrand | 73.24 | 87.87 | 80.19 | 92.79 | 85.56 | 89.73 | 77.65 | 84.40 | **83.93** |
 | Xband | 73.55 | 87.49 | 80.91 | 92.95 | 86.11 | 89.35 | 79.52 | 84.00 | **84.23** |
+| Xrows | 72.94 | 86.40 | 79.02 | 91.94 | 84.29 | 88.30 | 76.02 | 80.40 | **82.41** |
 
 Cost (2080 Ti, `train_stats.json` and Slurm elapsed time, training + eval):
 
@@ -152,6 +153,7 @@ Cost (2080 Ti, `train_stats.json` and Slurm elapsed time, training + eval):
 | Xperm | deep23 | 1.791 | 9.84 | 17.04 |
 | Xrand | deep29 | 1.466 | 9.84 | 14.11 |
 | Xband | deep29 | 1.614 | 9.84 | 15.63 |
+| Xrows | deep23 | 1.794 | 9.84 | 17.11 |
 
 Speed depends mostly on the node (see REPORT.md 3.3), so these numbers don't measure the 11–18% pattern overhead the
 pre-flight found on a single node.

@@ -1,0 +1,70 @@
+{
+  "model": "meta-llama/Llama-3.2-3B",
+  "method": "diablo",
+  "adapter": "/shared/ymd1rn/diablo/results-Llama3.2-3B/Xrows/adapter.chkpt",
+  "num_blocks": 64,
+  "pattern": "rows",
+  "pattern_seed": 0,
+  "prompt_style": "train",
+  "num_beams": 4,
+  "datasets": {
+    "boolq": {
+      "n": 3270,
+      "n_total": 3270,
+      "accuracy": 0.7293577981651376,
+      "seconds": 524.8,
+      "generated": 3270
+    },
+    "piqa": {
+      "n": 1838,
+      "n_total": 1838,
+      "accuracy": 0.8639825897714908,
+      "seconds": 334.5,
+      "generated": 1838
+    },
+    "social_i_qa": {
+      "n": 1954,
+      "n_total": 1954,
+      "accuracy": 0.7901740020470829,
+      "seconds": 208.8,
+      "generated": 1954
+    },
+    "hellaswag": {
+      "n": 10042,
+      "n_total": 10042,
+      "accuracy": 0.9194383588926509,
+      "seconds": 2474.7,
+      "generated": 10042
+    },
+    "winogrande": {
+      "n": 1267,
+      "n_total": 1267,
+      "accuracy": 0.8429360694554064,
+      "seconds": 143.3,
+      "generated": 1267
+    },
+    "ARC-Easy": {
+      "n": 2376,
+      "n_total": 2376,
+      "accuracy": 0.882996632996633,
+      "seconds": 319.1,
+      "generated": 2376
+    },
+    "ARC-Challenge": {
+      "n": 1172,
+      "n_total": 1172,
+      "accuracy": 0.7602389078498294,
+      "seconds": 167.3,
+      "generated": 1172
+    },
+    "openbookqa": {
+      "n": 500,
+      "n_total": 500,
+      "accuracy": 0.804,
+      "seconds": 53.7,
+      "generated": 500
+    }
+  },
+  "average": 0.8241405448972788,
+  "complete": true
+}

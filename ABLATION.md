@@ -34,6 +34,37 @@ q k v up down, lr 1e-4, 3 epochs, batch 2 × 8 accumulation (effective 16), max 
 dropout 0.05, seed 42, RTX 2080 Ti. A64s1 is A64 with seed 1; it measures how much the seed alone moves the score.
 Cost: about 16.5 GPU-h per run.
 
+### Exact setup (checked against `report/data/*_run_config.json`)
+
+Identical in every run:
+
+- Model: Llama3.2-3B (`meta-llama/Llama-3.2-3B`), fp16 base, frozen; adapter weights in fp32.
+- Method: DiaBlo, N = 64 blocks on q, k, v, up, down (140 modules); 28,901,376 trainable parameters (0.89% of 3.24B),
+  the same for every pattern.
+- Data: Commonsense-170k, 170,300 training examples + 120 validation, max length 256 tokens.
+- Training: 3 epochs = 31,932 steps; batch 2 × 8 accumulation (effective 16); lr 1e-4, linear schedule, 100 warmup
+  steps, weight decay 0, adapter dropout 0.05; no gradient checkpointing.
+- Hardware: one RTX 2080 Ti (11 GB), peak memory about 9.8 GB.
+- Evaluation: the 8 commonsense test sets (22,419 questions), beam search 4, training prompt, accuracy averaged over
+  the 8 tasks (REPORT.md section 2).
+- Comparison: question by question against A64, paired bootstrap 95% CI (1000 resamples) and McNemar.
+
+What differs between runs (node, s/step and GPU-h are in the cost table below):
+
+| Run | Pattern | Seed | Environment |
+|---|---|---|---|
+| A64 | diagonal | 42 | A |
+| A64s1 | diagonal | 1 | B |
+| Xperm | permuted | 42 | A |
+| Xrand | random | 42 | A |
+| Xband | banded | 42 | A |
+| Xrows | rows | 42 | B |
+| Xcols | cols | 42 | B |
+
+The seed drives the training randomness (data order, dropout); random placements are fixed separately by
+`pattern_seed` = 0. Environment A is the original one (versions not recorded); environment B is torch 2.14.1,
+transformers 5.27.0, datasets 5.2.0, peft 0.22.0 with `USE_HUB_KERNELS=0`.
+
 ## How it works (`diablo/block_linear.py`)
 
 - `block_positions(pattern, G, pattern_seed, key)` returns two index lists, `in_idx` and `out_idx`: block *k* maps
@@ -131,7 +162,7 @@ floor A64 − A64s1.
 | Xcols | cols | | | | not started |
 | Xsparse | sparse | | | | not implemented |
 
-A64s1 ran with torch 2.14.1, transformers 5.27.0, datasets 5.2.0 and peft 0.22.0, with `USE_HUB_KERNELS=0` (see `scripts/slurm/env.sh`). A64's package versions are not recorded in the repo, so A64 − A64s1 mixes the seed effect with any library-version effect.
+A64s1, Xrows and Xcols ran in environment B (torch 2.14.1, transformers 5.27.0, datasets 5.2.0, peft 0.22.0, `USE_HUB_KERNELS=0`, see `scripts/slurm/env.sh`); A64, Xperm, Xrand and Xband ran in the original environment A, whose package versions are not recorded in the repo. So A64 − A64s1 mixes the seed effect with any library-version effect; Xrows and Xcols can also be read against A64s1 (same environment): `python scripts/paired_vs_a64.py report/eval/Xrows --base report/eval/A64s1`.
 
 Per task (same column order as REPORT.md 3.2):
 

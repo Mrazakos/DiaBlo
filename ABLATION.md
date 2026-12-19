@@ -159,7 +159,7 @@ floor A64 − A64s1.
 | Xrand | random | 83.93 | −0.52 (−0.99 to −0.05) | 1.90 (711 / 641) | done |
 | Xband | banded | 84.23 | −0.21 (−0.59 to +0.20) | 0.63 (467 / 448) | done |
 | Xrows | rows | 82.41 | −2.04 (−2.64 to −1.45) | 6.90 (1122 / 818) | done |
-| Xcols | cols | | | | not started |
+| Xcols | cols | 83.64 | −0.81 (−1.32 to −0.26) | 3.76 (870 / 720) | done |
 | Xsparse | sparse | | | | not implemented |
 
 A64s1, Xrows and Xcols ran in environment B (torch 2.14.1, transformers 5.27.0, datasets 5.2.0, peft 0.22.0, `USE_HUB_KERNELS=0`, see `scripts/slurm/env.sh`); A64, Xperm, Xrand and Xband ran in the original environment A, whose package versions are not recorded in the repo. So A64 − A64s1 mixes the seed effect with any library-version effect; Xrows and Xcols can also be read against A64s1 (same environment): `python scripts/paired_vs_a64.py report/eval/Xrows --base report/eval/A64s1`.
@@ -174,6 +174,7 @@ Per task (same column order as REPORT.md 3.2):
 | Xrand | 73.24 | 87.87 | 80.19 | 92.79 | 85.56 | 89.73 | 77.65 | 84.40 | **83.93** |
 | Xband | 73.55 | 87.49 | 80.91 | 92.95 | 86.11 | 89.35 | 79.52 | 84.00 | **84.23** |
 | Xrows | 72.94 | 86.40 | 79.02 | 91.94 | 84.29 | 88.30 | 76.02 | 80.40 | **82.41** |
+| Xcols | 73.06 | 85.53 | 79.68 | 92.53 | 86.66 | 88.89 | 78.75 | 84.00 | **83.64** |
 
 Cost (2080 Ti, `train_stats.json` and Slurm elapsed time, training + eval):
 
@@ -185,6 +186,7 @@ Cost (2080 Ti, `train_stats.json` and Slurm elapsed time, training + eval):
 | Xrand | deep29 | 1.466 | 9.84 | 14.11 |
 | Xband | deep29 | 1.614 | 9.84 | 15.63 |
 | Xrows | deep23 | 1.794 | 9.84 | 17.11 |
+| Xcols | deep23 | 1.781 | 9.84 | 16.89 |
 
 Speed depends mostly on the node (see REPORT.md 3.3), so these numbers don't measure the 11–18% pattern overhead the
 pre-flight found on a single node.
